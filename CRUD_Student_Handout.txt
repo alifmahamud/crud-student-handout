@@ -1,0 +1,990 @@
+
+ SWE 302  |  Web Engineering and Technology
+CRUD Operations with Node.js, Express & MongoDB Atlas
+A step-by-step code handout: Part 3 of the Lab Manual (MongoDB and Mongoose)
+What you will build
+In this lab you connect a Node.js app to a cloud database (MongoDB Atlas) and perform the four basic database operations, known as CRUD: Create, Read, Update and Delete, using the Mongoose library.
+Each operation lives in its own file inside a crud/ folder. The file server.js imports all four files and gives every function its own web address, so you can trigger each one from your browser and immediately see what the database did.
+How to use this handout
+Work through the steps in order. In each step: copy the code into the named file, read the explanation table, then run the test.
+A green bar labels a file you create or edit. A dark grey bar is a command you type in the terminal. A light grey bar is the output you should expect.
+The What it does tables explain the important parts of every file. Read them before moving on: you must be able to explain every line you submit.
+Type the code yourself or paste it, but then change something (a name, a number) and predict what will happen before you run it. That is how the ideas stick.
+What you need before you start
+Node.js installed. Check with node -v and npm -v in a terminal.
+A code editor (VS Code is recommended) and a web browser.
+A free MongoDB Atlas account (created in Step 0).
+Roadmap
+Step
+What you do
+Files involved
+0
+Create the free cloud database on Atlas
+(browser only)
+1
+Create the project and install packages
+package.json
+2
+Keep the database password safe
+.env, .gitignore
+3
+Write the connection code
+config/db.js
+4
+Describe what a student looks like
+models/Student.js
+5
+Start the server and test the connection
+server.js
+6
+CREATE: add documents
+crud/create.js
+7
+READ: find documents
+crud/read.js
+8
+UPDATE: change documents
+crud/update.js
+9
+DELETE: remove documents
+crud/delete.js
+
+Final project structure
+EXPECTED OUTPUT   |   folder layout
+student-api/
+|-- config/
+|   `-- db.js              (Step 3)  database connection
+|-- models/
+|   `-- Student.js         (Step 4)  the shape of a student
+|-- crud/
+|   |-- create.js          (Step 6)  C
+|   |-- read.js            (Step 7)  R
+|   |-- update.js          (Step 8)  U
+|   `-- delete.js          (Step 9)  D
+|-- .env                   (Step 2)  secrets, never shared
+|-- .gitignore             (Step 2)
+|-- package.json           (Step 1)
+`-- server.js              (Step 5)  starts the app, connects it all
+
+Step 0: Create the cloud database (Atlas)
+MongoDB Atlas hosts a real MongoDB database for you on the internet, so there is nothing to install. You do this once.
+Sign in (or sign up for free) at mongodb.com/cloud/atlas.
+Create a deployment and choose the free M0 tier. Pick any provider and a region close to Bangladesh. The default name Cluster0 is fine.
+Open Database Access and click Add New Database User. Choose password authentication, enter a username and a password, and give the role Read and write to any database. Use only letters and digits in the password. If it contains characters such as @ or : they must be URL-encoded (for example @ becomes %40).
+Open Network Access and click Add IP Address, then choose Allow access from anywhere (0.0.0.0/0). This is needed in the lab because campus and Wi-Fi IP addresses keep changing.
+Go to Database, click Connect, choose Drivers, select Node.js and copy the connection string.
+Paste it into a notepad, replace <password> with your real password, and add the database name studentDB between the last / and the ?.
+Warning.  Allowing access from anywhere is fine for a classroom exercise with throw-away data. A real production database should only allow the IP addresses of your own server.
+
+Your finished connection string will look like this (yours will have your own username, password and cluster address):
+EXPECTED OUTPUT   |   connection string
+mongodb+srv://labuser:MyPass123@cluster0.abcde.mongodb.net/studentDB?retryWrites=true&w=majority
+
+Part of the string
+Meaning
+mongodb+srv://
+The protocol. It tells the driver to look up the cluster's real server addresses automatically.
+labuser:MyPass123
+Your database username and password, separated by a colon.
+@cluster0.abcde.mongodb.net
+The address of your Atlas cluster. Everything after the @ is the host.
+/studentDB
+The name of the database to use. MongoDB creates it automatically the first time you save data.
+?retryWrites=true&w=majority
+Options that make writes safer: retry a failed write once, and confirm it only after most servers have it.
+
+Step 1: Create the project and install packages
+Open a terminal in the folder where you keep your projects and run these commands one by one.
+TERMINAL   |   run in your projects folder
+mkdir student-api
+cd student-api
+npm init -y
+npm install express mongoose dotenv
+npm install -D nodemon
+mkdir config models crud
+
+Command
+What it does
+mkdir student-api
+cd student-api
+Make a new folder for the project, then move into it. Every later command is run from inside this folder.
+npm init -y
+Creates package.json, the file that records the project's name, scripts and packages. -y means "accept all defaults".
+npm install express mongoose dotenv
+Installs three packages. express is the web server framework. mongoose talks to MongoDB. dotenv loads secret settings from the .env file.
+npm install -D nodemon
+-D installs it as a development-only tool. nodemon restarts the server every time you save a file, so you do not have to.
+mkdir config models crud
+Creates the three folders we use in this handout. (The controllers and routes folders come later, in Part 4 of the manual.)
+
+Now open package.json and replace the scripts section with the one below.
+FILE   |   package.json  (replace the existing scripts section)
+"scripts": {
+  "start": "node server.js",
+  "dev": "nodemon server.js"
+}
+
+Code
+What it does
+"start": "node server.js"
+Run with npm start. Starts the server once, the way a real deployment would.
+"dev": "nodemon server.js"
+Run with npm run dev. Starts the server and restarts it automatically whenever you save a file. We use this one all lab long.
+
+Step 2: Keep secrets out of your code
+Your connection string contains your database password. It must never be written directly in a .js file, because those files get uploaded to GitHub. We store it in a separate .env file and tell Git to ignore that file. Create .gitignore first.
+FILE   |   .gitignore  (project root)
+node_modules
+.env
+
+FILE   |   .env  (project root, paste YOUR Atlas string)
+PORT=3000
+MONGO_URI=mongodb+srv://labuser:MyPass123@cluster0.abcde.mongodb.net/studentDB?retryWrites=true&w=majority
+
+Line
+What it does
+node_modules
+Tells Git not to upload the huge folder of installed packages. Anyone can recreate it with npm install.
+.env
+Tells Git never to upload your secrets file. This one line protects your password.
+PORT=3000
+The port number the server listens on. Written as NAME=value with no spaces and no quotes.
+MONGO_URI=...
+Your Atlas connection string from Step 0. Our code reads it as process.env.MONGO_URI.
+
+Warning.  A database password pushed to a public GitHub repository is one of the most common real-world security mistakes. Always check that .env is listed in .gitignore before your first commit.
+
+Step 3: Connect to the database
+This file contains one reusable function that opens the connection to Atlas. Keeping it in its own file means every other file stays clean.
+FILE   |   config/db.js
+const mongoose = require("mongoose");
+ 
+async function connectDB() {
+  try {
+    await mongoose.connect(process.env.MONGO_URI);
+    console.log("MongoDB connected successfully.");
+  } catch (err) {
+    console.error("MongoDB connection failed:", err.message);
+    process.exit(1); // stop the app, it cannot run without a database
+  }
+}
+ 
+module.exports = connectDB;
+
+Code
+What it does
+const mongoose = require("mongoose");
+Loads the Mongoose package we installed. require is how Node brings in code from another package or file.
+async function connectDB()
+Connecting over the internet takes time. Marking the function async lets us use await inside it to wait for the result.
+try { ... } catch (err) { ... }
+Run the code in try. If anything fails (wrong password, blocked IP, no internet), Node jumps to catch with the problem stored in err, instead of crashing with a confusing message.
+await mongoose.connect(process.env.MONGO_URI)
+Opens the connection using the string from your .env file. process.env is where dotenv puts those values. await pauses here until the connection succeeds or fails.
+console.error(..., err.message)
+Prints a short, readable reason for the failure, such as "bad auth".
+process.exit(1)
+Stops the whole program. The code 1 means "stopped because of an error". Without a database this app cannot do anything useful, so it is better to stop clearly.
+module.exports = connectDB;
+Makes this function available to other files. In server.js we get it back with require("./config/db").
+
+Step 4: Describe a student (schema and model)
+MongoDB does not force documents to have any particular shape. Mongoose adds that structure: a schema describes the fields, their types and the rules. A model is built from the schema and is the object we use to create, read, update and delete documents.
+FILE   |   models/Student.js
+const mongoose = require("mongoose");
+ 
+const studentSchema = new mongoose.Schema({
+  name: {
+    type: String,
+    required: [true, "Name is required"],
+    trim: true
+  },
+  email: {
+    type: String,
+    required: true,
+    unique: true,
+    lowercase: true
+  },
+  marks: {
+    type: Number,
+    required: true,
+    min: 0,
+    max: 100
+  },
+  enrolledCourses: {
+    type: [String], // array of strings
+    default: []
+  },
+  isActive: {
+    type: Boolean,
+    default: true
+  }
+}, {
+  timestamps: true // automatically adds createdAt and updatedAt
+});
+ 
+// Model "Student" becomes the "students" collection in MongoDB
+module.exports = mongoose.model("Student", studentSchema);
+
+Code
+What it does
+new mongoose.Schema({ ... }, { ... })
+The blueprint. The first object lists the fields; the second object holds options for the whole schema.
+name: { type: String, required: [true, "Name is required"], trim: true }
+A text field. required means saving fails if it is missing, and the second value is the error message. trim removes spaces at the start and end.
+email: { ..., unique: true, lowercase: true }
+unique makes MongoDB refuse two students with the same email. lowercase converts the email to lower case before saving.
+marks: { type: Number, min: 0, max: 100 }
+A number that must be between 0 and 100. Anything outside that range fails validation.
+enrolledCourses: { type: [String], default: [] }
+An array of text values, such as ["SWE301", "SWE302"]. If you do not provide it, it starts as an empty array.
+isActive: { type: Boolean, default: true }
+A true/false field that is true unless you say otherwise.
+timestamps: true
+Mongoose automatically adds and maintains createdAt and updatedAt for every document.
+mongoose.model("Student", studentSchema)
+Builds the model. The name "Student" becomes the students collection in MongoDB (lower case and plural).
+
+Note.  You never define _id. MongoDB adds a unique _id to every document automatically. Mongoose also adds a hidden __v field (a version counter), which you can ignore.
+
+Step 5: Start the server and test the connection
+Now we create server.js, the entry point of the app. It starts Express, connects to the database and, in the next steps, will give a web address to every CRUD function. The version below already has marked places (comments) where Steps 6 to 9 will add code, so do not delete those comment lines.
+FILE   |   server.js  (starting version)
+require("dotenv").config();
+const express = require("express");
+const connectDB = require("./config/db");
+const Student = require("./models/Student");
+ 
+// CRUD IMPORTS (added in Steps 6-9)
+ 
+const app = express();
+app.use(express.json());
+ 
+connectDB(); // connect to MongoDB Atlas when the server starts
+ 
+// Helper: runs a function, then sends its result (or its error) back as JSON
+function demo(handler) {
+  return async (req, res) => {
+    try {
+      const result = await handler(req);
+      res.status(200).json({ ok: true, result: result });
+    } catch (err) {
+      res.status(500).json({ ok: false, error: err.message });
+    }
+  };
+}
+ 
+// Home page: proves the server is running
+app.get("/", (req, res) => {
+  res.json({ message: "Student CRUD demo is running" });
+});
+ 
+// Utility: empties the students collection (demo database only!)
+app.get("/demo/reset", demo(async () => {
+  const result = await Student.deleteMany({});
+  return { deletedCount: result.deletedCount };
+}));
+ 
+// CREATE ROUTES (Step 6)
+ 
+// READ ROUTES (Step 7)
+ 
+// UPDATE ROUTES (Step 8)
+ 
+// DELETE ROUTES (Step 9)
+ 
+// 404 handler: must come AFTER all the routes above
+app.use((req, res) => {
+  res.status(404).json({ error: `Route ${req.originalUrl} not found` });
+});
+ 
+const PORT = process.env.PORT || 3000;
+app.listen(PORT, () => {
+  console.log(`Server running at http://localhost:${PORT}`);
+});
+
+Code
+What it does
+require("dotenv").config();
+Loads .env into process.env. It must be the very first line, otherwise MONGO_URI would still be undefined when db.js uses it.
+const express = require("express");
+Loads the Express framework.
+const connectDB = require("./config/db");
+Loads our connection function from Step 3. The ./ means "relative to this file".
+const Student = require("./models/Student");
+Loads the model from Step 4. Only the /demo/reset route in this file uses it.
+const app = express();
+Creates the Express application. We call it app and attach routes to it.
+app.use(express.json());
+Middleware that lets Express read JSON sent in a request body. We will need it from Part 4 onwards.
+connectDB();
+Opens the Atlas connection as soon as the server starts.
+function demo(handler) { ... }
+A helper we reuse for every demo route. It runs the function you give it, waits for the result, and sends it to the browser as JSON like { ok: true, result: ... }. If the function throws an error, it sends { ok: false, error: ... } instead of crashing.
+app.get("/", ...)
+A route: "when the browser asks for /, answer with this JSON". It proves the server is alive.
+app.get("/demo/reset", ...)
+A utility that runs deleteMany({}), which deletes every student so you can start clean. It is only for this demo database.
+// CREATE ROUTES ... // DELETE ROUTES
+Empty marked spots. In Steps 6 to 9 you will paste the routes for each CRUD file here.
+app.use((req, res) => { ... 404 ... })
+Runs only when no route above matched. It must stay below all the routes.
+app.listen(PORT, ...)
+Starts listening for requests on the port from .env (or 3000 if it is missing).
+
+Start the server:
+TERMINAL   |   run from the project root
+npm run dev
+
+EXPECTED OUTPUT   |   terminal
+Server running at http://localhost:3000
+MongoDB connected successfully.
+
+Now open http://localhost:3000/ in your browser. You should see:
+EXPECTED OUTPUT   |   browser
+{"message":"Student CRUD demo is running"}
+
+Tip.  "Server running" appears before "MongoDB connected" because connectDB() is not awaited in server.js. The server starts at once while the connection finishes in the background. This is normal.
+
+Try this.  Break it on purpose. Change one letter of the password in .env and save. Because nodemon only restarts when a .js file changes, type rs and press Enter in the terminal. You will see the "MongoDB connection failed" message and the process stops. Fix the password and restart to continue.
+
+Step 6: CREATE, adding documents
+Create puts a brand-new document into the collection. In SQL this is an INSERT. Mongoose gives us several ways to do it, and this file shows each one.
+6.1  The file: crud/create.js
+FILE   |   crud/create.js  (new file)
+// crud/create.js  --  CREATE operations (the "C" in CRUD)
+const Student = require("../models/Student");
+ 
+// Way 1: build the document in memory with "new", then save it
+async function createWithSave() {
+  const newStudent = new Student({
+    name: "Alice Rahman",
+    email: "alice@example.com",
+    marks: 85,
+    enrolledCourses: ["SWE301", "SWE302"]
+  });
+  const saved = await newStudent.save();
+  return saved;
+}
+ 
+// Way 2: shorthand. Student.create() does new + save() in one step
+async function createWithCreate() {
+  const student = await Student.create({
+    name: "Rahim Uddin",
+    email: "rahim@example.com",
+    marks: 72
+  });
+  return student;
+}
+ 
+// Way 3 (bonus): insert several documents with one call
+async function createMany() {
+  const students = await Student.insertMany([
+    { name: "Karim Hasan", email: "karim@example.com", marks: 91 },
+    { name: "Tania Akter", email: "tania@example.com", marks: 45 }
+  ]);
+  return students;
+}
+ 
+// Way 4: what happens when validation fails? ("marks" is missing)
+async function createInvalid() {
+  try {
+    await Student.create({ name: "No Marks", email: "x@example.com" });
+    return { failed: false };
+  } catch (err) {
+    return { failed: true, message: err.message };
+  }
+}
+ 
+module.exports = {
+  createWithSave,
+  createWithCreate,
+  createMany,
+  createInvalid
+};
+
+6.2  What each part does
+Code
+What it does
+const Student = require("../models/Student");
+Loads the model. The ../ means "go up one folder" (out of crud/) and then into models/.
+async function createWithSave()
+Every database call returns a Promise, so each function is async and uses await.
+new Student({ ... })
+Builds a document in memory only. Nothing is in Atlas yet. Fields you leave out (isActive, the timestamps) get their defaults.
+await newStudent.save()
+Sends the document to Atlas. Mongoose first checks every rule from the schema, then saves. The result is the saved document, now with an _id.
+Student.create({ ... })
+The shorthand: new and save() in a single step. This is the form you will use most often.
+Student.insertMany([ ... ])
+Bonus: saves several documents in one call and returns an array of them. We use it to add two more students for the later steps.
+try { ... } catch (err) { ... }  in createInvalid
+We deliberately leave out the required marks field. Mongoose rejects the document before contacting the database, and err.message says exactly which field failed. We catch it and return the message so you can read it in the browser.
+module.exports = { ... }
+Exports all four functions as one object, so server.js can call them as create.createWithSave() and so on.
+
+6.3  Show it through server.js
+Open server.js and make two additions. First, replace the comment // CRUD IMPORTS (added in Steps 6-9) with the line below (we will add three more lines under it in later steps).
+FILE   |   server.js  (replace the CRUD IMPORTS comment)
+// CRUD files (one file per operation)
+const create = require("./crud/create");
+
+Second, replace the comment // CREATE ROUTES (Step 6) with these routes:
+FILE   |   server.js  (replace the CREATE ROUTES comment)
+// --- CREATE routes: each one runs a function from crud/create.js ---
+app.get("/demo/create/save", demo(() => create.createWithSave()));
+app.get("/demo/create/shorthand", demo(() => create.createWithCreate()));
+app.get("/demo/create/many", demo(() => create.createMany()));
+app.get("/demo/create/invalid", demo(() => create.createInvalid()));
+
+Code
+What it does
+const create = require("./crud/create");
+Loads crud/create.js. The variable create now holds the object we exported, with all four functions inside it.
+app.get("/demo/create/save", ...)
+"When the browser opens /demo/create/save, run the handler."
+demo(() => create.createWithSave())
+We give demo() a small arrow function. demo() calls it, waits for the database, and sends the result back as JSON.
+
+Note.  We use app.get for every demo route only because a browser address bar can only send GET requests. In a real REST API (Part 4) creating uses POST, updating uses PUT and deleting uses DELETE, tested with Postman.
+
+6.4  Test it
+Save the file. nodemon restarts the server automatically. Then open these addresses in your browser, one at a time:
+http://localhost:3000/demo/create/save creates Alice. The result looks like the output below (your _id and times will differ).
+http://localhost:3000/demo/create/shorthand creates Rahim.
+http://localhost:3000/demo/create/many creates Karim and Tania.
+http://localhost:3000/demo/create/invalid shows a validation error and saves nothing.
+EXPECTED OUTPUT   |   browser:  /demo/create/save
+{
+  "ok": true,
+  "result": {
+    "name": "Alice Rahman",
+    "email": "alice@example.com",
+    "marks": 85,
+    "enrolledCourses": ["SWE301", "SWE302"],
+    "isActive": true,
+    "_id": "673b1c2e8f1e4c001a7e9d3a",
+    "createdAt": "2026-11-18T09:15:00.000Z",
+    "updatedAt": "2026-11-18T09:15:00.000Z",
+    "__v": 0
+  }
+}
+
+Notice what Mongoose filled in for you: isActive: true (the default), _id (unique id), createdAt and updatedAt (timestamps) and __v (version counter).
+EXPECTED OUTPUT   |   browser:  /demo/create/invalid
+{
+  "ok": true,
+  "result": {
+    "failed": true,
+    "message": "Student validation failed: marks: Path `marks` is required."
+  }
+}
+
+Tip.  Chrome and Edge may show the JSON on one long line. Tick Pretty-print at the top of the page, or install a JSON viewer extension, to make it readable.
+
+6.5  See your data in Atlas
+In Atlas go to Database, Browse Collections, then open studentDB and students. Your four students are there. Compare each field with the schema from Step 4.
+Try it, and read the error.  Open /demo/create/save a second time. You get ok: false and an error starting with E11000 duplicate key, because unique: true on email forbids two documents with alice@example.com. This is the schema protecting your data. If you ever want a clean slate, open /demo/reset and create the students again.
+
+Step 7: READ, finding documents
+Read fetches documents without changing them. In SQL this is a SELECT. Mongoose can fetch everything, filter by a condition, fetch one document, and also sort, limit and choose fields.
+Note.  Make sure you finished Step 6 first. This step needs the four students (Alice, Rahim, Karim, Tania) to exist. If you reset the collection, repeat the four create addresses.
+
+7.1  The file: crud/read.js
+FILE   |   crud/read.js  (new file)
+// crud/read.js  --  READ operations (the "R" in CRUD)
+const Student = require("../models/Student");
+ 
+// Find ALL documents in the collection
+async function readAll() {
+  const allStudents = await Student.find();
+  return allStudents;
+}
+ 
+// Find with a filter: only students with marks >= 50
+async function readPassed() {
+  const passed = await Student.find({ marks: { $gte: 50 } });
+  return passed;
+}
+ 
+// Find ONE document by its MongoDB _id
+async function readById(id) {
+  const one = await Student.findById(id);
+  return one; // null if nothing matches
+}
+ 
+// Find ONE document that matches a condition
+async function readByEmail(email) {
+  const byEmail = await Student.findOne({ email: email });
+  return byEmail; // null if nothing matches
+}
+ 
+// Sort, limit, and pick only some fields
+async function readTopStudents() {
+  const topFive = await Student
+    .find()
+    .sort({ marks: -1 })   // -1 = descending, 1 = ascending
+    .limit(5)              // at most 5 results
+    .select("name marks"); // only these fields (plus _id)
+  return topFive;
+}
+ 
+module.exports = {
+  readAll,
+  readPassed,
+  readById,
+  readByEmail,
+  readTopStudents
+};
+
+7.2  What each part does
+Code
+What it does
+Student.find()
+With no arguments, returns every document in the collection as an array. An empty collection gives an empty array [].
+Student.find({ marks: { $gte: 50 } })
+The object is a filter. $gte means "greater than or equal to", so this returns every student with 50 marks or more. Still an array.
+Student.findById(id)
+Looks up one document by its _id. Returns one document, or null if nothing has that id.
+Student.findOne({ email: email })
+Returns the first document matching the condition, or null if there is none.
+.sort({ marks: -1 })
+Orders the results. -1 is descending (highest first), 1 is ascending.
+.limit(5)
+Return at most five documents.
+.select("name marks")
+Return only these fields (plus _id, which always comes along). Useful for keeping responses small.
+async function readById(id)
+This function takes a parameter: the id to look for. server.js will pass it in from the web address.
+
+Other query operators you can use inside a filter:
+Operator
+Meaning
+Example
+$eq
+Equals
+{ marks: { $eq: 85 } }
+$gt
+Greater than
+{ marks: { $gt: 50 } }
+$gte
+Greater than or equal
+{ marks: { $gte: 50 } }
+$lt
+Less than
+{ marks: { $lt: 50 } }
+$in
+Matches any value in a list
+{ name: { $in: ["Alice Rahman"] } }
+$regex
+Pattern match
+{ name: { $regex: "^A" } }
+
+7.3  Show it through server.js
+In server.js, add one line under the existing create import:
+FILE   |   server.js  (add under the create import)
+const read = require("./crud/read");
+
+Then replace the comment // READ ROUTES (Step 7) with:
+FILE   |   server.js  (replace the READ ROUTES comment)
+// --- READ routes: each one runs a function from crud/read.js ---
+app.get("/demo/read/all", demo(() => read.readAll()));
+app.get("/demo/read/passed", demo(() => read.readPassed()));
+app.get("/demo/read/top", demo(() => read.readTopStudents()));
+app.get("/demo/read/by-id/:id", demo((req) => read.readById(req.params.id)));
+app.get("/demo/read/by-email/:email", demo((req) => read.readByEmail(req.params.email)));
+
+Code
+What it does
+"/demo/read/by-id/:id"
+The colon marks a variable part of the address. Whatever you type there becomes available as req.params.id.
+demo((req) => read.readById(req.params.id))
+Here the arrow function receives the request req, takes the id out of the address, and passes it to readById. demo() hands req to the function you give it.
+
+7.4  Test it
+/demo/read/all returns all four students in an array.
+/demo/read/passed returns only students with 50 marks or more. Tania (45) is missing.
+/demo/read/top returns the students sorted from highest to lowest marks, showing only _id, name and marks.
+/demo/read/by-email/alice@example.com returns Alice's document.
+Copy Alice's _id from the output (the 24-character text, without quotes) and open /demo/read/by-id/ followed by that id.
+EXPECTED OUTPUT   |   browser:  /demo/read/top
+{
+  "ok": true,
+  "result": [
+    { "_id": "673b1c...3d", "name": "Karim Hasan", "marks": 91 },
+    { "_id": "673b1c...3a", "name": "Alice Rahman", "marks": 85 },
+    { "_id": "673b1c...3b", "name": "Rahim Uddin", "marks": 72 },
+    { "_id": "673b1c...3e", "name": "Tania Akter", "marks": 45 }
+  ]
+}
+
+7.5  Two things that can go wrong
+Address to try
+What you will see
+Why
+/demo/read/by-id/000000000000000000000000
+{ "ok": true, "result": null }
+The id is correctly formed, but no document has it. Mongoose returns null, not an error.
+/demo/read/by-id/abc
+ok: false and a message starting Cast to ObjectId failed
+abc cannot be turned into a valid _id (it must be 24 hex characters), so Mongoose throws a CastError.
+
+Remember.  ok: true only means "the code did not crash". It does not mean a document was found. A real API must check for null and answer "404 Not Found". You will do this in Part 4.
+
+Step 8: UPDATE, changing documents
+Update changes fields of documents that already exist. In SQL this is an UPDATE. You can update one document by id, one by a condition, or many at once.
+8.1  The file: crud/update.js
+FILE   |   crud/update.js  (new file)
+// crud/update.js  --  UPDATE operations (the "U" in CRUD)
+const Student = require("../models/Student");
+ 
+// WITHOUT { new: true }: the function returns the OLD document
+async function updateWithoutNew(id) {
+  const oldDoc = await Student.findByIdAndUpdate(id, { marks: 88 });
+  return oldDoc;
+}
+ 
+// WITH { new: true }: the function returns the UPDATED document
+async function updateWithNew(id) {
+  const updated = await Student.findByIdAndUpdate(
+    id,
+    { marks: 90 },
+    { new: true, runValidators: true }
+  );
+  return updated;
+}
+ 
+// Update the first document that matches a filter
+async function updateByEmail(email) {
+  const updated = await Student.findOneAndUpdate(
+    { email: email },
+    { $set: { isActive: false } },
+    { new: true }
+  );
+  return updated;
+}
+ 
+// Update MANY documents at once
+async function updateManyHighScorers() {
+  const result = await Student.updateMany(
+    { marks: { $gte: 90 } },
+    { $set: { isActive: true } }
+  );
+  return result; // a summary (how many matched / modified), not the documents
+}
+ 
+module.exports = {
+  updateWithoutNew,
+  updateWithNew,
+  updateByEmail,
+  updateManyHighScorers
+};
+
+8.2  What each part does
+Code
+What it does
+Student.findByIdAndUpdate(id, { marks: 88 })
+Finds the document with that id and changes marks to 88. The first argument says which document, the second says what to change.
+{ new: true }
+An option that makes the function return the updated document. Without it, Mongoose returns the document as it was before the change.
+{ runValidators: true }
+By default updates skip the schema rules. This option re-checks them, so marks: 150 would be rejected by max: 100.
+Student.findOneAndUpdate({ email }, { $set: { isActive: false } }, { new: true })
+Updates the first document matching a filter instead of using an id. $set changes only the listed fields and leaves all the others alone.
+Student.updateMany(filter, { $set: ... })
+Updates every document matching the filter. It returns a summary (how many matched and how many changed), not the documents themselves.
+
+Common mistake.  Forgetting { new: true }. The update does happen in the database, but the response shows the old values, so it looks like nothing changed. Step 8.4 shows this live.
+
+8.3  Show it through server.js
+Add one more import line under the read import:
+FILE   |   server.js  (add under the read import)
+const update = require("./crud/update");
+
+Then replace the comment // UPDATE ROUTES (Step 8) with:
+FILE   |   server.js  (replace the UPDATE ROUTES comment)
+// --- UPDATE routes: each one runs a function from crud/update.js ---
+app.get("/demo/update/without-new/:id", demo((req) => update.updateWithoutNew(req.params.id)));
+app.get("/demo/update/with-new/:id", demo((req) => update.updateWithNew(req.params.id)));
+app.get("/demo/update/by-email/:email", demo((req) => update.updateByEmail(req.params.email)));
+app.get("/demo/update/many", demo(() => update.updateManyHighScorers()));
+
+8.4  Test it, in this order
+First read Alice again (/demo/read/by-email/alice@example.com) and copy her _id. Her marks are 85. Use that id wherever you see ID below.
+#
+Address
+What you should see
+1
+/demo/update/without-new/ID
+Marks shown as 85. This is the OLD value, even though the database now holds 88.
+2
+/demo/read/by-id/ID
+Marks are 88. Proof that the update really happened.
+3
+/demo/update/with-new/ID
+Marks shown as 90. This time you see the updated document immediately.
+4
+/demo/update/by-email/alice@example.com
+Alice is returned with isActive: false.
+5
+/demo/update/many
+A summary with matchedCount: 2 (Alice 90 and Karim 91) and modifiedCount: 1 (Alice only: Karim was already active).
+
+EXPECTED OUTPUT   |   browser:  /demo/update/many
+{
+  "ok": true,
+  "result": {
+    "acknowledged": true,
+    "modifiedCount": 1,
+    "upsertedId": null,
+    "upsertedCount": 0,
+    "matchedCount": 2
+  }
+}
+
+Note.  Check updatedAt on Alice after the updates. Because of timestamps: true, Mongoose refreshed it automatically while createdAt stayed the same.
+
+Step 9: DELETE, removing documents
+Delete permanently removes documents. In SQL this is a DELETE. There is no undo, so be careful with filters, especially with deleteMany.
+9.1  The file: crud/delete.js
+FILE   |   crud/delete.js  (new file)
+// crud/delete.js  --  DELETE operations (the "D" in CRUD)
+const Student = require("../models/Student");
+ 
+// Delete ONE document by its _id
+async function deleteById(id) {
+  const deleted = await Student.findByIdAndDelete(id);
+  return deleted; // the deleted document, or null if the id was not found
+}
+ 
+// Delete the first document matching a filter
+async function deleteByEmail(email) {
+  const deleted = await Student.findOneAndDelete({ email: email });
+  return deleted;
+}
+ 
+// Delete MANY documents at once -- use with caution!
+async function deleteInactive() {
+  const result = await Student.deleteMany({ isActive: false });
+  return { deletedCount: result.deletedCount };
+}
+ 
+module.exports = {
+  deleteById,
+  deleteByEmail,
+  deleteInactive
+};
+
+9.2  What each part does
+Code
+What it does
+Student.findByIdAndDelete(id)
+Removes the document with that id and returns it, so you can show what was deleted. Returns null if no document had that id.
+Student.findOneAndDelete({ email })
+Removes the first document that matches the filter and returns it.
+Student.deleteMany({ isActive: false })
+Removes every document matching the filter and returns a summary. With an empty filter {} it would remove everything, which is exactly what /demo/reset does.
+return { deletedCount: result.deletedCount }
+Picks out the one number we care about (how many were removed) to return.
+
+9.3  Show it through server.js
+Add the last import line under the update import:
+FILE   |   server.js  (add under the update import)
+const remove = require("./crud/delete"); // "delete" is a reserved word, so we call it "remove"
+
+Then replace the comment // DELETE ROUTES (Step 9) with:
+FILE   |   server.js  (replace the DELETE ROUTES comment)
+// --- DELETE routes: each one runs a function from crud/delete.js ---
+app.get("/demo/delete/by-id/:id", demo((req) => remove.deleteById(req.params.id)));
+app.get("/demo/delete/by-email/:email", demo((req) => remove.deleteByEmail(req.params.email)));
+app.get("/demo/delete/inactive", demo(() => remove.deleteInactive()));
+
+Note.  delete is a reserved word in JavaScript, so we cannot name the import delete. We call it remove and use remove.deleteById(...). The file name delete.js is fine.
+
+9.4  Test it, in this order
+#
+Address
+What you should see
+1
+/demo/delete/by-email/rahim@example.com
+Rahim's document, returned as the deleted one.
+2
+/demo/delete/by-id/ID  (Alice's id)
+Alice's document, returned as the deleted one.
+3
+The same address again
+"result": null. She is already gone, and deleting a missing document is not an error.
+4
+/demo/update/by-email/karim@example.com
+Karim is now isActive: false. We are preparing something to delete.
+5
+/demo/delete/inactive
+{ "deletedCount": 1 }. Only Karim matched.
+6
+/demo/read/all
+Only Tania remains. Confirm the same thing in Atlas with Browse Collections.
+
+Warning.  Run /demo/reset any time to empty the collection and repeat the whole lab from Step 6. It runs deleteMany({}), so use it only on a practice database.
+
+Reference: the complete server.js
+After Step 9 your server.js should look exactly like this. Use it to check your own file.
+FILE   |   server.js  (final version)
+require("dotenv").config();
+const express = require("express");
+const connectDB = require("./config/db");
+const Student = require("./models/Student");
+ 
+// CRUD files (one file per operation)
+const create = require("./crud/create");
+const read = require("./crud/read");
+const update = require("./crud/update");
+const remove = require("./crud/delete"); // "delete" is a reserved word, so we call it "remove"
+ 
+const app = express();
+app.use(express.json());
+ 
+connectDB(); // connect to MongoDB Atlas when the server starts
+ 
+// Helper: runs a function, then sends its result (or its error) back as JSON
+function demo(handler) {
+  return async (req, res) => {
+    try {
+      const result = await handler(req);
+      res.status(200).json({ ok: true, result: result });
+    } catch (err) {
+      res.status(500).json({ ok: false, error: err.message });
+    }
+  };
+}
+ 
+// Home page: proves the server is running
+app.get("/", (req, res) => {
+  res.json({ message: "Student CRUD demo is running" });
+});
+ 
+// Utility: empties the students collection (demo database only!)
+app.get("/demo/reset", demo(async () => {
+  const result = await Student.deleteMany({});
+  return { deletedCount: result.deletedCount };
+}));
+ 
+// --- CREATE routes: each one runs a function from crud/create.js ---
+app.get("/demo/create/save", demo(() => create.createWithSave()));
+app.get("/demo/create/shorthand", demo(() => create.createWithCreate()));
+app.get("/demo/create/many", demo(() => create.createMany()));
+app.get("/demo/create/invalid", demo(() => create.createInvalid()));
+ 
+// --- READ routes: each one runs a function from crud/read.js ---
+app.get("/demo/read/all", demo(() => read.readAll()));
+app.get("/demo/read/passed", demo(() => read.readPassed()));
+app.get("/demo/read/top", demo(() => read.readTopStudents()));
+app.get("/demo/read/by-id/:id", demo((req) => read.readById(req.params.id)));
+app.get("/demo/read/by-email/:email", demo((req) => read.readByEmail(req.params.email)));
+ 
+// --- UPDATE routes: each one runs a function from crud/update.js ---
+app.get("/demo/update/without-new/:id", demo((req) => update.updateWithoutNew(req.params.id)));
+app.get("/demo/update/with-new/:id", demo((req) => update.updateWithNew(req.params.id)));
+app.get("/demo/update/by-email/:email", demo((req) => update.updateByEmail(req.params.email)));
+app.get("/demo/update/many", demo(() => update.updateManyHighScorers()));
+ 
+// --- DELETE routes: each one runs a function from crud/delete.js ---
+app.get("/demo/delete/by-id/:id", demo((req) => remove.deleteById(req.params.id)));
+app.get("/demo/delete/by-email/:email", demo((req) => remove.deleteByEmail(req.params.email)));
+app.get("/demo/delete/inactive", demo(() => remove.deleteInactive()));
+ 
+// 404 handler: must come AFTER all the routes above
+app.use((req, res) => {
+  res.status(404).json({ error: `Route ${req.originalUrl} not found` });
+});
+ 
+const PORT = process.env.PORT || 3000;
+app.listen(PORT, () => {
+  console.log(`Server running at http://localhost:${PORT}`);
+});
+
+Reference: CRUD cheat sheet
+Operation
+Mongoose method
+Returns
+If nothing matches
+Create
+new Student().save()  /  Student.create()
+The new document
+Not applicable. Invalid data throws a validation error
+Create many
+Student.insertMany([...])
+Array of new documents
+Not applicable
+Read all / filter
+Student.find(filter)
+Array of documents
+Empty array []
+Read one
+Student.findById(id)  /  Student.findOne(filter)
+One document
+null
+Update one
+Student.findByIdAndUpdate(id, changes, { new: true })
+Updated document (old one without new: true)
+null
+Update one by filter
+Student.findOneAndUpdate(filter, changes, { new: true })
+Updated document
+null
+Update many
+Student.updateMany(filter, changes)
+Summary: matchedCount, modifiedCount
+matchedCount: 0
+Delete one
+Student.findByIdAndDelete(id)  /  Student.findOneAndDelete(filter)
+The deleted document
+null
+Delete many
+Student.deleteMany(filter)
+Summary: deletedCount
+deletedCount: 0
+
+Reference: troubleshooting
+What you see
+Likely cause
+Fix
+MongoDB connection failed: bad auth
+Wrong username or password in MONGO_URI, or a special character that is not URL-encoded.
+Check the Database Access user in Atlas, correct .env, restart with rs.
+querySrv ECONNREFUSED or "IP that isn't whitelisted"
+Atlas is blocking your IP, or your network blocks the connection.
+Add 0.0.0.0/0 under Network Access. If it persists, try a mobile hotspot.
+The uri parameter to openUri() must be a string, got undefined
+.env is missing, misspelled, not in the project root, or dotenv is not the first line of server.js.
+Check the file name, its location, and the first line of server.js.
+Cannot find module './crud/create'
+The file or folder name is misspelled, or the file is in the wrong folder.
+Compare names and folders with the structure on page 1.
+SyntaxError on the console.log line in server.js
+A template literal needs backticks (the key above Tab), but you typed quote marks. Copying from a PDF can also turn them into curly quotes.
+Retype the two backticks around the message.
+E11000 duplicate key error
+A student with that email already exists.
+Use a different email, or open /demo/reset first.
+Cast to ObjectId failed
+The id in the address is not a valid 24-character id.
+Copy the whole _id from the browser, without the quote marks.
+"result": null
+The id is valid but no document has it (often already deleted).
+Run /demo/read/all and copy a current _id.
+Route /... not found
+The address has a typo, or the route was not added or saved.
+Check the route lines in server.js and the address.
+EADDRINUSE
+Another copy of the server is already using port 3000.
+Close the other terminal (Ctrl+C) or change PORT in .env.
+
+Practice tasks
+Add each task to the matching file in crud/, then add a route for it in server.js. Predict the output before you run it.
+Read: write readFailed() that returns students with marks below 50 (hint: $lt), route /demo/read/failed.
+Read: write readByCourse(course) using Student.find({ enrolledCourses: course }), route /demo/read/by-course/:course. Try SWE301. Notice how MongoDB looks inside arrays.
+Update: write updateMarks(email, marks) that reads the new marks from the query string (req.query.marks, e.g. ?marks=95). Then try ?marks=150 and explain the error.
+Delete: write deleteBelow(limit) that removes all students with marks under a limit, using $lt. Return the deletedCount.
+Create: add a student with a duplicate email, then one with marks: -5. Read both error messages and say which schema rule caused each.
+What comes next
+You now know how to do all four database operations. In Part 4 of the lab manual you turn these same Mongoose calls into a proper REST API: the logic moves into controllers/, URLs are mapped in routes/, creating uses POST, updating uses PUT, deleting uses DELETE, each response carries the correct status code (201, 400, 404 and so on), and you test everything in Postman.
